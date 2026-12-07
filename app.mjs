@@ -259,7 +259,7 @@ function vSkladniki(f) {
     const on = f.picked.includes(i.nazwa), lim = limitOf(f, i.nazwa), own = f.limits[i.nazwa] || {}, base = i.cena_do_wyliczen?.cena_za_kg_zl ?? mem.price[i.nazwa];
     return `<div class="ing"><input type="checkbox" id="ing${n}" data-f="pick" data-n="${esc(i.nazwa)}" ${on ? 'checked' : ''}>
       <label for="ing${n}">${esc(i.nazwa)}<small>${Number(f.stock[i.nazwa]) > 0 ? 'własny zapas' : on ? 'do kupienia' : esc(i.kategoria || '')}${lim?.maks_proc != null && expert ? ` · zalecane do ${fmt(lim.maks_proc)}%` : ''}</small></label>
-      <span class="unit"><input class="num" type="number" inputmode="decimal" min="0" step="1" data-f="stock" data-n="${esc(i.nazwa)}" value="${f.stock[i.nazwa] ?? ''}" placeholder="0" aria-label="Zapas: ${esc(i.nazwa)}, kg" ${on ? '' : 'disabled'}><span>kg</span></span>
+      <span class="unit"><input class="num" type="number" inputmode="decimal" min="0" step="1" data-f="stock" data-n="${esc(i.nazwa)}" value="${f.stock[i.nazwa] ?? ''}" placeholder="0" aria-label="Zapas: ${esc(i.nazwa)}, kg"><span>kg</span></span>
       <span class="unit price"><input class="num" type="number" inputmode="decimal" min="0" step="0.01" data-f="lim-cena" data-n="${esc(i.nazwa)}" value="${own.cena ?? ''}" placeholder="${base > 0 ? fmt(base, 2) : '—'}" aria-label="Cena: ${esc(i.nazwa)}, zł za kg${base > 0 ? '. Puste pole: cena z bazy ' + fmt(base, 2) + ' zł' : ''}" ${on ? '' : 'disabled'}><span>zł/kg</span></span>
       ${expert && on ? `<div class="expert"><label>min %<input class="num" type="number" inputmode="decimal" min="0" max="100" step="0.5" data-f="lim-min" data-n="${esc(i.nazwa)}" value="${own.min ?? ''}"></label><label>max %<input class="num" type="number" inputmode="decimal" min="0" max="100" step="0.5" data-f="lim-max" data-n="${esc(i.nazwa)}" value="${own.max ?? ''}"></label></div>` : ''}
     </div>`;
@@ -268,9 +268,9 @@ function vSkladniki(f) {
   return `
   ${head(f, 'Co masz w gospodarstwie?')}
   ${seg('mode', f.mode, [['prosty', 'Prosty'], ['ekspert', 'Ekspert: limity i cel']], 'Tryb')}
-  <p class="m" style="margin:0">Zaznacz surowce, z których chcesz ułożyć paszę. <b>${f.picked.length ? 'Wybrane: ' + f.picked.length : 'Nic jeszcze nie wybrano'}</b></p>
+  <p class="m" style="margin:0">Zaznacz surowce, z których chcesz ułożyć paszę. <b id="picked-n">${f.picked.length ? 'Wybrane: ' + f.picked.length : 'Nic jeszcze nie wybrano'}</b></p>
   <div class="card"><div class="ing ing-h"><span></span><span>Surowiec</span><span>Zapas</span><span>Cena</span></div>${rows}</div>
-  <p class="m tiny" style="margin:0">Zapas: ile masz w magazynie. Cena: Twoja ostatnio wpisana; w pustym polu szarym kolorem cena z bazy (sklep lub rynek), której użyjemy do wyceny.</p>
+  <p class="m tiny" style="margin:0">Zapas: ile masz w magazynie; wpisanie ilości samo zaznacza surowiec. Cena: Twoja ostatnio wpisana; w pustym polu szarym kolorem cena z bazy (sklep lub rynek), której użyjemy do wyceny.</p>
   <details ${found ? 'open' : ''}><summary>Dodaj inny surowiec z bazy</summary>
     <div class="row"><input class="inp" type="search" maxlength="80" data-f="q-ing" placeholder="np. otręby, bobik, łubin" aria-label="Nazwa surowca"><button class="btn ghost sm" data-act="search-ing">Szukaj</button></div>
     ${found ? (found.length ? foundHtml(f, found) : '<p class="m">Brak surowców o tej nazwie.</p>') : ''}
@@ -554,7 +554,17 @@ function onField(el, commit) {
     case 's-lay': ui.form.layPct = num(v); break;
     case 's-woj': ui.form.woj = v; break;
     case 'pick': f.picked = el.checked ? [...new Set([...f.picked, n])] : f.picked.filter(x => x !== n); save(); render(); break;
-    case 'stock': { const kg = num(v); if (kg > 0) f.stock[n] = kg; else delete f.stock[n]; save(); break; }
+    case 'stock': {
+      const kg = num(v); if (kg > 0) f.stock[n] = kg; else delete f.stock[n];
+      // Wpisany zapas znaczy „mam to": surowiec zaznacza się sam (bez przerysowania, żeby nie zgubić kursora).
+      if (kg > 0 && !f.picked.includes(n)) {
+        f.picked.push(n);
+        const row = el.closest('.ing'); row.querySelector('[data-f=pick]').checked = true; row.querySelector('[data-f=lim-cena]').disabled = false;
+        const cnt = $('#picked-n'); if (cnt) cnt.textContent = 'Wybrane: ' + f.picked.length;
+      }
+      const sm = el.closest('.ing')?.querySelector('label small'); if (sm && f.picked.includes(n)) sm.textContent = kg > 0 ? 'własny zapas' : 'do kupienia';
+      save(); break;
+    }
     case 'lim-min': setLimit(f, n, 'min', num(v)); save(); break;
     case 'lim-max': setLimit(f, n, 'max', num(v)); save(); break;
     case 'lim-cena': { const c = num(v); setLimit(f, n, 'cena', c); if (c > 0) db.prices[n] = c; else delete db.prices[n]; save(); break; }
