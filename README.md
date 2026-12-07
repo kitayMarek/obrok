@@ -31,7 +31,7 @@ Normy, skład surowców, dobór proporcji, ocena mieszanki i oferty pochodzą z 
 
 Bilans przy suwakach liczy się na urządzeniu (`localBalance` w `core.mjs`): średnia ważona składu surowców porównana z normą, bez zapytań do API. Skład surowców (bez cen, CC BY 4.0) pobiera się raz, trzema zapytaniami o całe kategorie, i zostaje w `localStorage` na tydzień. Test w `core.test.mjs` pilnuje zgodności z oceną API dla mieszanki kontrolnej. Recepturę, propozycje uzupełnień i oferty zawsze potwierdza API; gdy surowca nie ma w pobranym składzie, bilans też liczy API.
 
-Limit API to oficjalnie 30 zapytań na minutę z jednego adresu; w pomiarze z 6.12.2026 odmowa przyszła już po 15.
+Limit API to 30 zapytań na minutę z jednego adresu użytkownika (brama danerolne.com). Do 7.12.2026 odmowa przychodziła już po ok. 15, bo moduł Moja Pasza liczył cały ruch bramy jako jeden adres; po poprawce seria 24 zapytań w 15 s przechodzi bez odmowy.
 
 Ceny i oferty są trzymane tylko w pamięci otwartej karty, najwyżej godzinę, zawsze z datą ceny i linkiem do sklepu (warunki licencji: najwyżej 24 godziny). W `localStorage` zapisują się wyłącznie stada, zapasy, udziały, własne ceny hodowcy i skład surowców.
 
