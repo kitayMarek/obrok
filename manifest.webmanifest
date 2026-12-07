@@ -1,0 +1,14 @@
+{
+  "name": "Obrok — pasza dla drobiu",
+  "short_name": "Obrok",
+  "description": "Policz i zbilansuj paszę dla drobiu, sprawdź braki i znajdź składniki w sklepach.",
+  "lang": "pl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3F5EF",
+  "theme_color": "#F3F5EF",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
