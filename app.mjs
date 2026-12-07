@@ -53,6 +53,11 @@ async function loadProfiles(names) {
   const keep = d => { for (const x of d.surowce || []) if (x.sklad_pelny) prof[x.nazwa] = C.slimProfile(x.sklad_pelny); return d; };
   try {
     if (!profBulk) {
+      // Jedno zapytanie o wszystkie kategorie; gdy brama go jeszcze nie przyjmuje, niżej zapas ze stronicowaniem.
+      const all = await C.callTool('pasze_skladniki_paszy', { kategorie: PROF_CATS, pelny: true, limit: 300 }).catch(() => null);
+      if (all && !all.dalej && (all.surowce || []).length > 40) { keep(all); profBulk = true; }
+    }
+    if (!profBulk) {
       for (const kategoria of PROF_CATS) {
         let od = 0;
         for (let page = 0; page < 3; page++) {
@@ -127,7 +132,7 @@ async function loadCtx(f) {
   ]);
   if (!Array.isArray(starter.skladniki) || !norm.norma) throw new Error('Nie znaleziono zestawu lub norm dla tego etapu. Wybierz inny okres.');
   mem.ctx[ctxKey(f)] = { starter, norm, at: Date.now() };
-  if (!f.picked) { f.picked = starter.skladniki.map(x => x.nazwa); save(); }
+  if (!f.picked) { f.picked = []; save(); } // hodowca sam zaznacza, z czego miesza
 }
 function storeResult(f, data) {
   mem.res[f.id] = { data, sig: resSig(f), at: Date.now() };
@@ -263,6 +268,7 @@ function vSkladniki(f) {
   return `
   ${head(f, 'Co masz w gospodarstwie?')}
   ${seg('mode', f.mode, [['prosty', 'Prosty'], ['ekspert', 'Ekspert: limity i cel']], 'Tryb')}
+  <p class="m" style="margin:0">Zaznacz surowce, z których chcesz ułożyć paszę. <b>${f.picked.length ? 'Wybrane: ' + f.picked.length : 'Nic jeszcze nie wybrano'}</b></p>
   <div class="card"><div class="ing ing-h"><span></span><span>Surowiec</span><span>Zapas</span><span>Cena</span></div>${rows}</div>
   <p class="m tiny" style="margin:0">Zapas: ile masz w magazynie. Cena: Twoja ostatnio wpisana; w pustym polu szarym kolorem cena z bazy (sklep lub rynek), której użyjemy do wyceny.</p>
   <details ${found ? 'open' : ''}><summary>Dodaj inny surowiec z bazy</summary>
