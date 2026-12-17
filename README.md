@@ -2,6 +2,10 @@
 
 Aplikacja webowa na telefon i komputer: układa i bilansuje paszę dla kur niosek, brojlerów, kaczek, gęsi i indyków, porównuje mieszankę z normą, liczy koszt i układa listę zakupów z ofert sklepów.
 
+## Adres
+
+Na żywo: https://obrok.mojapasza.com (od 17.12.2026, część Mojej Paszy). Worker `mojapasza-obrok` z samymi plikami z `app/` (konfiguracja w `wrangler.jsonc`, pliki testów pominięte w `app/.assetsignore`). Wdrożenie z tego katalogu: `npx wrangler deploy` z tokenem Cloudflare konta mojapasza.com. Kopia na GitHub Pages (https://kitaymarek.github.io/obrok/) zostaje jako zapas.
+
 ## Uruchomienie
 
 Najprościej: dwuklik na `Uruchom-Obrok.bat` (otwiera przeglądarkę i startuje serwer). Albo ręcznie:
