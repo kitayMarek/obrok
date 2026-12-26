@@ -72,7 +72,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--green);margin:0;f
 
 .sl{display:grid;grid-template-columns:minmax(0,1fr) 84px 36px;align-items:center;gap:6px 8px;padding:8px 14px;border-top:1px solid var(--line2)}
 .sl:first-child{border-top:0}
-.sl .name{font-weight:600}.sl .name small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.sl .name{font-weight:600}.sl .name small{display:block;font-weight:400;font-size:11px;color:var(--muted)}.sl .name small.lo{font-size:13px;color:var(--lo)}.sl .name .link{margin-right:14px;text-align:left}
 .sl input[type=range]{grid-column:1/4;width:100%;accent-color:var(--ink);margin:0;height:28px}
 .sl .x{width:36px;height:38px;border:0;background:none;color:var(--muted);font-size:20px;border-radius:8px}
 .sum{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-top:1px solid var(--line2);font-weight:700}

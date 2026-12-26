@@ -39,7 +39,8 @@ let db = { flocks: [], active: null };
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && Array.isArray(s.flocks)) db = s; } catch { /* pusty start */ }
 db.prices ||= {}; // ostatnio wpisane ceny hodowcy, wspólne dla wszystkich stad
 function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Nie udało się zapisać na urządzeniu.'); } }
-const flock = () => db.flocks.find(f => f.id === db.active) || null;
+let guest = null; // mieszanka z linku: tylko w pamięci karty, do zapisanych stad trafia dopiero po kliknięciu
+const flock = () => guest || db.flocks.find(f => f.id === db.active) || null;
 
 // Ceny, oferty i wyniki tylko w pamięci karty, najwyżej godzinę (warunki Dane Rolne).
 // Skład surowców (CC BY 4.0, bez cen) trzymamy na urządzeniu przez tydzień: bilans liczy się wtedy bez zapytań do API.
@@ -87,7 +88,7 @@ function balanceOf(f, scale = false) {
   const mine = new Set([...local.poza_norma, ...local.w_normie].map(n => n.parametr));
   return (last.length ? last.every(n => mine.has(n.parametr)) : !f.premix) ? local : null;
 }
-const mem = { species: null, ctx: {}, res: {}, zam: {}, price: {}, cur: null, shop: { q: '', brakuje: '', gatunek: null, kategoria: '', gmo: false, sort: 'cena_za_kg', items: null, found: 0, next: null } };
+const mem = { species: null, ctx: {}, res: {}, bad: {}, zam: {}, price: {}, cur: null, shop: { q: '', brakuje: '', gatunek: null, kategoria: '', gmo: false, sort: 'cena_za_kg', items: null, found: 0, next: null } };
 const ui = { busy: '', error: '', draft: { bird: BIRDS[0].id, period: '', count: 30, batch: 100 }, form: null, search: null, addPct: 1 };
 
 function newFlock(o) {
@@ -143,11 +144,14 @@ async function evaluate(f) {
   const mix = f.mix.filter(x => x.procent > 0);
   if (!mix.length) throw new Error('Mieszanka jest pusta. Dodaj składniki.');
   const own = prices(f);
-  const data = await C.callTool('pasze_policz_mieszanke', { ...stadoArgs(f), skladniki: mix.map(x => ({ nazwa: x.nazwa, procent: x.procent, ...(own[x.nazwa] ? { cena: own[x.nazwa] } : {}) })) });
+  delete mem.bad[f.id];
+  const data = await C.callTool('pasze_policz_mieszanke', { ...stadoArgs(f), skladniki: mix.map(x => ({ nazwa: x.nazwa, procent: x.procent, ...(own[x.nazwa] ? { cena: own[x.nazwa] } : {}) })) }).catch(e => { if (e.popraw) mem.bad[f.id] = e.popraw; throw e; });
   if (!Array.isArray(data.poza_norma) || !Array.isArray(data.w_normie)) throw new Error('Brak oceny norm w odpowiedzi.');
   storeResult(f, data);
   return data;
 }
+// Składniki mieszanki, których baza nie rozpoznała: hodowca je poprawia albo usuwa, zanim cokolwiek policzymy.
+const badOf = f => (mem.bad[f.id] || []).filter(b => f.mix.some(x => x.nazwa === b.nazwa && x.procent > 0));
 async function autoMix(f, names) {
   const c = ctxOf(f) || (await loadCtx(f), ctxOf(f));
   const skladniki = names ? names.map(nazwa => ({ nazwa, ...(prices(f)[nazwa] ? { cena: prices(f)[nazwa] } : {}) })) : C.buildCandidates(f, c.starter, c.norm);
@@ -171,7 +175,7 @@ const head = (f, title, extra = '') => `<div><div class="eyebrow">${esc(f.name)}
 const seg = (k, cur, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button data-act="seg" data-k="${k}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
 const select = (k, cur, opts, attrs = '') => `<select data-f="${k}" ${attrs}>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 function sourceNote(d) {
-  return `<details class="no-print"><summary>Źródło danych i zastrzeżenia</summary><p>${esc(d?.zrodlo || 'Moja Pasza, moduł Dane Rolne')}</p><p>${esc(d?.zastrzezenie || 'Obliczenie na danych wzorcowych, nie porada lekarza weterynarii ani doradcy żywieniowego.')}</p><p>${esc(d?.licencja || '')}</p><p>${ext('https://danerolne.com', 'Dane Rolne')} · ${ext('https://mojapasza.com', 'Moja Pasza')}</p></details>`;
+  return `<details class="no-print"><summary>Źródło danych i zastrzeżenia</summary><p>${esc(d?.zrodlo || 'Moja Pasza, moduł Dane Rolne')}</p><p>${esc(d?.zastrzezenie || 'Obliczenie na danych wzorcowych, nie porada lekarza weterynarii ani doradcy żywieniowego.')}</p><p>${esc(d?.licencja || '')}</p><p>${ext('https://danerolne.com', 'Dane Rolne')} · ${ext('https://mojapasza.com', 'Moja Pasza')} · ${ext('https://mojapasza.com/prywatnosc', 'Prywatność')}</p></details>`;
 }
 function offerLine(o) {
   return `${esc(o.sklep || 'Sklep')}${o.sklep_miejscowosc ? ', ' + esc(o.sklep_miejscowosc) : ''} · ${Number.isFinite(o.cena_za_kg_zl) ? zl(o.cena_za_kg_zl) + '/kg' : 'cena niepodana'} · cena z ${day(o.cena_z_dnia)}`;
@@ -310,18 +314,24 @@ function bilActions(f, data) {
 // Co pokazać w tabeli: bilans bieżących udziałów, a gdy go nie ma (suma inna niż 100% i ocena tylko z API), ostatni policzony.
 const shown = {};
 function bilView(f) {
-  const total = C.sumMix(f.mix), okSum = Math.abs(total - 100) <= 0.2, data = balanceOf(f, !okSum);
+  const total = C.sumMix(f.mix), okSum = Math.abs(total - 100) <= 0.2, bad = badOf(f).length;
+  if (bad) return { total, okSum, bad, data: null, stale: false };
+  const data = balanceOf(f, !okSum);
   if (data) shown[f.id] = data;
   return { total, okSum, data: data || shown[f.id] || null, stale: !data && !!shown[f.id] };
 }
-const cmpBody = v => (v.data ? cmpHtml(v.data) : v.okSum ? '<div class="pad loading"><span class="spin"></span>Liczę porównanie z normą…</div>' : cmpHtml(null));
+const cmpBody = v => (v.bad ? '<div class="pad lo">Nie wszystkie składniki są w bazie. Popraw albo usuń te oznaczone na liście, wtedy porównamy mieszankę z normą.</div>' : v.data ? cmpHtml(v.data) : v.okSum ? '<div class="pad loading"><span class="spin"></span>Liczę porównanie z normą…</div>' : cmpHtml(null));
+function fixHtml(f, nazwa) {
+  const b = badOf(f).find(x => x.nazwa === nazwa); if (!b) return '';
+  return `<small class="lo">${esc(b.problem || 'brak takiego surowca')}${b.kandydaci.length ? '. Zamień na:' : '. Usuń go i dodaj właściwy przez „Zmień składniki”.'}</small>${b.kandydaci.slice(0, 4).map(k => `<button class="link" data-act="fix-name" data-n="${esc(nazwa)}" data-v="${esc(k)}">${esc(k)}</button>`).join('')}`;
+}
 function vBilans(f) {
   if (!f.mix.length) { location.hash = '#skladniki'; return ''; }
   if (!ctxOf(f)) { kick('Pobieram normy…', () => loadCtx(f)); return head(f, 'Bilans mieszanki'); }
   // Jest świeża ocena z API (np. po doborze proporcji): skład surowców dociąga się w tle, pierwsze przesunięcie suwaka już go użyje.
   if (profMissing(f).length) { if (resOf(f)) warmProfiles(f); else { kick('Pobieram skład surowców…', () => warmProfiles(f)); return head(f, 'Bilans mieszanki'); } }
   const v = bilView(f);
-  if (v.okSum && (!v.data || v.stale)) scheduleEval(0);
+  if (v.okSum && !v.bad && (!v.data || v.stale)) scheduleEval(0);
   return `
   ${head(f, 'Bilans mieszanki')}
   <div class="bil">
@@ -333,13 +343,13 @@ function vBilans(f) {
     <p class="m tiny" style="margin:0">Kreska to norma. Pomarańczowy: za mało, niebieski: za dużo. <span id="bil-src">${bilSource(v)}</span> ${esc(ctxOf(f).norm.normy_zrodlo || '')}</p>
   </div>
   <div class="card bil-mix">
-    ${f.mix.map(x => { const lim = limitOf(f, x.nazwa), max = Math.max(5, Math.ceil(Math.max(x.procent * 1.5, Math.min(100, (lim?.maks_proc ?? 60) * 1.25)))); return `<div class="sl"><span class="name">${esc(x.nazwa)}${lim?.maks_proc != null ? `<small>zalecane do ${fmt(lim.maks_proc)}%</small>` : ''}</span>
+    ${f.mix.map(x => { const lim = limitOf(f, x.nazwa), max = Math.max(5, Math.ceil(Math.max(x.procent * 1.5, Math.min(100, (lim?.maks_proc ?? 60) * 1.25)))); return `<div class="sl"><span class="name">${esc(x.nazwa)}${lim?.maks_proc != null ? `<small>zalecane do ${fmt(lim.maks_proc)}%</small>` : ''}${fixHtml(f, x.nazwa)}</span>
       <span class="unit"><input class="num" type="number" inputmode="decimal" min="0" max="100" step="0.1" data-f="pct" data-n="${esc(x.nazwa)}" value="${x.procent}" aria-label="Udział: ${esc(x.nazwa)}, procent"><span>%</span></span>
       <button class="x" data-act="rm-mix" data-n="${esc(x.nazwa)}" aria-label="Usuń ${esc(x.nazwa)}">×</button>
       <input type="range" min="0" max="${max}" step="0.5" data-f="pct-range" data-n="${esc(x.nazwa)}" value="${x.procent}" aria-label="Udział: ${esc(x.nazwa)}"></div>`; }).join('')}
     <div class="sum"><a href="#skladniki">Zmień składniki</a></div>
   </div>
-  <div class="stack bil-act" id="bil-actions">${bilActions(f, v.okSum && !v.stale ? v.data : null)}</div>
+  <div class="stack bil-act" id="bil-actions">${v.bad ? '' : bilActions(f, v.okSum && !v.stale ? v.data : null)}</div>
   </div>`;
 }
 let evalTimer = 0, evalSeq = 0;
@@ -347,18 +357,19 @@ function scheduleEval(delay = 600) {
   clearTimeout(evalTimer);
   evalTimer = setTimeout(async () => {
     const f = flock(); if (!f || route() !== 'bilans') return;
+    if (badOf(f).length) { render(); return; }
     if (Math.abs(C.sumMix(f.mix) - 100) > 0.2) { paintBilans(f); return; }
     const my = ++evalSeq, box = $('#cmp');
     if (box && !resOf(f) && !box.querySelector('.loading')) box.insertAdjacentHTML('afterbegin', '<div class="pad loading" style="padding-bottom:0"><span class="spin"></span>Liczę…</div>');
     try { await evaluate(f); if (my === evalSeq && route() === 'bilans') paintBilans(f); }
-    catch (e) { if (my === evalSeq && box) box.innerHTML = `<div class="pad lo">${esc(e.message)}</div>`; }
+    catch (e) { if (my !== evalSeq) return; if (e.popraw) render(); else if (box) box.innerHTML = `<div class="pad lo">${esc(e.message)}</div>`; }
   }, delay);
 }
 function paintBilans(f) {
   const v = bilView(f), sum = $('#sum'), box = $('#cmp');
   if (sum) { sum.classList.toggle('bad', !v.okSum); sum.innerHTML = sumHtml(v.total, v.okSum); }
   if (box) { box.classList.toggle('stale', v.stale); box.innerHTML = cmpBody(v); }
-  if ($('#bil-actions')) $('#bil-actions').innerHTML = bilActions(f, v.okSum && !v.stale ? v.data : null);
+  if ($('#bil-actions')) $('#bil-actions').innerHTML = v.bad ? '' : bilActions(f, v.okSum && !v.stale ? v.data : null);
   if ($('#bil-src')) $('#bil-src').textContent = bilSource(v);
   return v;
 }
@@ -366,6 +377,7 @@ function paintBilans(f) {
 /* ---------- ekran: receptura ---------- */
 function vWynik(f) {
   if (!f.mix.length) { location.hash = '#skladniki'; return ''; }
+  if (badOf(f).length) { location.hash = '#bilans'; return ''; }
   const data = resOf(f);
   if (!data) { kick('Liczę mieszankę i sprawdzam oferty…', () => evaluate(f)); return head(f, 'Receptura'); }
   const rows = C.quantityRows(data.mieszanka, f.batch, f.stock), cost = C.mixCost(data.mieszanka, prices(f));
@@ -484,6 +496,7 @@ function shoppingModel(f, data) {
 }
 function vZakupy(f) {
   if (!f.mix.length) { location.hash = '#skladniki'; return ''; }
+  if (badOf(f).length) { location.hash = '#bilans'; return ''; }
   const data = resOf(f);
   if (!data) { kick('Liczę mieszankę i sprawdzam oferty…', () => evaluate(f)); return head(f, 'Lista zakupów'); }
   const dose = doseOf(f, data), m = shoppingModel(f, data);
@@ -524,14 +537,35 @@ function render() {
   if (r === 'stado') html = vStado(); else if (r === 'skladniki') html = vSkladniki(f); else if (r === 'bilans') html = vBilans(f);
   else if (r === 'wynik') html = vWynik(f); else if (r === 'sklep') html = vSklep(); else if (r === 'produkt') html = vProdukt(); else if (r === 'zakupy') html = vZakupy(f);
   else html = vStart();
-  const top = `${ui.error ? `<div class="notice err" role="alert"><span>${esc(ui.error)}</span><button class="link" data-act="dismiss">Zamknij</button></div>` : ''}${ui.busy ? `<div class="loading" role="status"><span class="spin"></span>${esc(ui.busy)}</div>` : ''}`;
+  const top = `${ui.error ? `<div class="notice err" role="alert"><span>${esc(ui.error)}</span><button class="link" data-act="dismiss">Zamknij</button></div>` : ''}${ui.busy ? `<div class="loading" role="status"><span class="spin"></span>${esc(ui.busy)}</div>` : ''}${guest && (needs || r === '') ? '<div class="notice row between no-print"><span>Mieszanka z linku, jeszcze niezapisana.</span><button class="link" data-act="keep-guest">Zapisz</button></div>' : ''}`;
   $('#main').innerHTML = top + html;
   const mixHref = f?.mix.length ? '#bilans' : f ? '#skladniki' : '#';
   const tab = { '': 0, stado: 0, skladniki: 1, bilans: 1, wynik: 1, sklep: 2, produkt: 2, zakupy: 3 }[r] ?? 0;
   $('#nav').innerHTML = [['#', 'home', 'Stada'], [mixHref, 'mix', 'Mieszanka'], ['#sklep', 'shop', 'Sklep'], [f?.mix.length ? '#zakupy' : mixHref, 'list', 'Zakupy']].map(([h, i, t], n) => `<a href="${h}" ${n === tab ? 'aria-current="page"' : ''}>${icon(i)}${t}</a>`).join('');
 }
 let lastRoute = null;
-addEventListener('hashchange', () => { ui.error = ''; if (route() !== 'skladniki') ui.search = null; render(); if (route() !== lastRoute) scrollTo(0, 0); lastRoute = route(); });
+// #praca=KOD: mieszanka od czatu. Kod od razu znika z adresu, zapisanych stad nie ruszamy.
+function openLink() {
+  const m = location.hash.match(/^#praca=(.*)$/s); if (!m) return false;
+  const go = hash => { history.replaceState(null, '', location.pathname + location.search + hash); lastRoute = route(); scrollTo(0, 0); };
+  const fail = msg => { guest = null; go(''); run('Pobieram gatunki i okresy chowu…', async () => { if (!mem.species) await loadSpecies(); throw new Error(msg); }); };
+  let p;
+  try { p = C.readPraca(m[1]); } catch (e) { fail(e.message); return true; }
+  const b = BIRDS.find(x => x.id === p.bird);
+  if (!b) { fail('Mieszanka z linku jest dla ptaków, których Obrok nie obsługuje.'); return true; }
+  if (!WOJ.some(([k]) => k === p.woj)) p.woj = '';
+  const f = guest = newFlock({ ...p, name: p.name || `${b.name} ${b.sub}${p.count ? `, ${p.count} szt.` : ''}` });
+  go(f.mix.length ? '#bilans' : '#skladniki');
+  run('Otwieram mieszankę z linku…', async () => {
+    if (!mem.species) await loadSpecies();
+    if (guest !== f) return; // w międzyczasie otwarto inny link albo stado
+    if (!periodsOf(f.bird).includes(f.period)) { guest = null; go(''); throw new Error('Mieszanka z linku ma etap chowu, którego nie ma w bazie. Wybierz go tutaj.'); }
+    await loadCtx(f);
+    if (f.mix.length) await evaluate(f).catch(e => { if (!e.popraw) throw e; }); // nieznane surowce pokazuje lista na ekranie
+  });
+  return true;
+}
+addEventListener('hashchange', () => { if (openLink()) return; ui.error = ''; if (route() !== 'skladniki') ui.search = null; render(); if (route() !== lastRoute) scrollTo(0, 0); lastRoute = route(); });
 
 /* ---------- zdarzenia ---------- */
 // Cena wpisana przy jednym stadzie podpowiada się w pozostałych, dopóki hodowca jej nie zmieni.
@@ -576,7 +610,7 @@ function onField(el, commit) {
       const row = el.closest('.sl'), other = $(k === 'pct' ? '[data-f=pct-range]' : '[data-f=pct]', row);
       if (other) other.value = x.procent;
       const bv = paintBilans(f);
-      if (bv.okSum && (!bv.data || bv.stale)) scheduleEval(k === 'pct' && !commit ? 1200 : 800);
+      if (bv.okSum && !bv.bad && (!bv.data || bv.stale)) scheduleEval(k === 'pct' && !commit ? 1200 : 800);
       break;
     }
     case 'batch': if (num(v) >= 1) { f.batch = num(v); save(); if (commit) render(); } break;
@@ -610,18 +644,19 @@ async function act(a, el) {
     case 'pick-period': ui.draft.period = v; render(); break;
     case 'quick-start': {
       const d = ui.draft, b = birdOf(d.bird), s = newFlock({ bird: d.bird, period: d.period, count: d.count, batch: d.batch, name: `${b.name} ${b.sub}, ${d.count} szt.` });
-      validFlock(s); db.flocks.unshift(s); db.active = s.id; save(); location.hash = '#skladniki'; break;
+      validFlock(s); guest = null; db.flocks.unshift(s); db.active = s.id; save(); location.hash = '#skladniki'; break;
     }
     case 'new-flock': ui.form = newFlock({ bird: ui.draft.bird, period: ui.draft.period || defaultPeriod(ui.draft.bird), count: ui.draft.count, batch: ui.draft.batch }); location.hash = '#stado'; break;
     case 'edit-flock': ui.form = structuredClone(db.flocks.find(x => x.id === v)); location.hash = '#stado'; break;
-    case 'open-flock': db.active = v; save(); location.hash = db.flocks.find(x => x.id === v).mix.length ? '#bilans' : '#skladniki'; break;
+    case 'keep-guest': db.flocks.unshift(guest); db.active = guest.id; guest = null; save(); toast('Stado zapisane na urządzeniu.'); render(); break;
+    case 'open-flock': guest = null; db.active = v; save(); location.hash = db.flocks.find(x => x.id === v).mix.length ? '#bilans' : '#skladniki'; break;
     case 'save-flock': {
       const s = ui.form; s.name = s.name.trim() || `${birdOf(s.bird).name} ${birdOf(s.bird).sub}, ${s.count} szt.`;
       validFlock(s);
       const i = db.flocks.findIndex(x => x.id === s.id), changed = i >= 0 && ctxKey(db.flocks[i]) !== ctxKey(s);
       if (changed) s.picked = null;
       if (i >= 0) db.flocks[i] = s; else db.flocks.unshift(s);
-      db.active = s.id; ui.form = null; save(); toast('Stado zapisane na urządzeniu.');
+      guest = null; db.active = s.id; ui.form = null; save(); toast('Stado zapisane na urządzeniu.');
       location.hash = i >= 0 && s.mix.length ? '#bilans' : '#skladniki'; break;
     }
     case 'del-flock': if (confirm(`Usunąć stado „${ui.form.name}” z tego urządzenia?`)) { db.flocks = db.flocks.filter(x => x.id !== ui.form.id); if (db.active === ui.form.id) db.active = db.flocks[0]?.id || null; ui.form = null; save(); location.hash = ''; } break;
@@ -649,6 +684,14 @@ async function act(a, el) {
       const keep = new Map(f.mix.map(x => [x.nazwa, x.procent]));
       f.mix = cand.map(x => ({ nazwa: x.nazwa, procent: keep.get(x.nazwa) ?? x.min_procent ?? ref.find(r => r.nazwa === x.nazwa)?.procent ?? 0 }));
       save(); location.hash = '#bilans'; break;
+    }
+    case 'fix-name': {
+      const x = f.mix.find(m => m.nazwa === n), juz = f.mix.find(m => m.nazwa === v);
+      if (juz) { juz.procent = Math.round((juz.procent + x.procent) * 100) / 100; f.mix = f.mix.filter(m => m !== x); } else x.nazwa = v;
+      if (f.limits[n]) { f.limits[v] ||= f.limits[n]; delete f.limits[n]; }
+      f.picked = [...new Set((f.picked || []).map(p => (p === n ? v : p)))];
+      f.extra = f.extra.filter(e => e.nazwa !== n); if (!f.extra.some(e => e.nazwa === v)) f.extra.push({ nazwa: v });
+      save(); render(); break;
     }
     case 'rm-mix': f.mix = f.mix.filter(x => x.nazwa !== n); save(); render(); break;
     case 'normalize': f.mix = C.normalizeMix(f.mix); save(); render(); break;
@@ -683,4 +726,4 @@ document.addEventListener('click', e => {
 setInterval(() => { const f = flock(); if (f && mem.res[f.id] && Date.now() - mem.res[f.id].at > HOUR && ['wynik', 'zakupy', 'bilans'].includes(route())) render(); }, 60000);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 lastRoute = route();
-render();
+if (!openLink()) render();

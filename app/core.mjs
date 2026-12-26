@@ -1,7 +1,11 @@
 // Transport do publicznego API Dane Rolne i arytmetyka aplikacji.
 // Model żywieniowy (normy, skład surowców, dobór proporcji) jest po stronie API;
 // tutaj liczymy tylko kilogramy, koszty, opakowania i wybór ofert.
-export const ENDPOINT = 'https://danerolne.com/mcp?z=/aplikacja/obrok';
+// Znacznik ?z= liczy użycie. Własne próby (lokalny serwer albo adres z ?test-marek) idą osobno, żeby nie psuły liczników.
+export function znacznik(loc) {
+  return loc && (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(loc.hostname) || /test-marek/.test(loc.search)) ? '/aplikacja/test-marek-obrok' : '/aplikacja/obrok';
+}
+export const ENDPOINT = 'https://danerolne.com/mcp?z=' + znacznik(globalThis.location);
 
 const ALLOWED = new Set([
   'pasze_normy_drobiu', 'pasze_skladniki_paszy', 'pasze_zestaw_startowy',
@@ -22,22 +26,38 @@ export function parseRpc(text, id) {
   if (!rpc) throw new Error('Dane Rolne zwróciły nieczytelną odpowiedź. Spróbuj ponownie.');
   if (rpc.error) throw new Error(rpc.error.message || 'Błąd usługi Dane Rolne.');
   const result = rpc.result;
-  if (!result || result.isError) throw new Error(refusal(result?.content?.find(c => c.type === 'text')?.text) || 'Nie udało się wykonać obliczenia.');
+  if (!result || result.isError) {
+    const text = result?.content?.find(c => c.type === 'text')?.text;
+    throw withFixes(refusal(text) || 'Nie udało się wykonać obliczenia.', embedded(text));
+  }
   let data = result.structuredContent;
   if (!data) for (const item of result.content || []) {
     if (item.type === 'text') { try { data = JSON.parse(item.text); break; } catch { /* nie JSON */ } }
   }
   if (!data || typeof data !== 'object') throw new Error('Brak danych w odpowiedzi Dane Rolne.');
   const bad = data.blad || data.error;
-  if (bad) throw new Error(data.problem || (typeof bad === 'string' ? bad : 'Dane Rolne odrzuciły zapytanie.'));
+  if (bad) throw withFixes(data.problem || (typeof bad === 'string' ? bad : 'Dane Rolne odrzuciły zapytanie.'), data);
   return data;
 }
 
 // Odmowa modułu przychodzi jako tekst z osadzonym JSON-em; hodowcy pokazujemy samo pole „problem".
+function embedded(text) {
+  const m = String(text || '').match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch { /* zwykły tekst */ } }
+  return null;
+}
+// Nazwy, których baza nie zna, jadą z błędem jako e.popraw: [{nazwa, problem, kandydaci}], żeby ekran mógł je dać do poprawienia.
+function withFixes(message, data) {
+  const list = (Array.isArray(data?.skladniki_do_poprawy) ? data.skladniki_do_poprawy : []).filter(x => typeof x?.podano === 'string')
+    .map(x => ({ nazwa: x.podano, problem: String(x.problem || ''), kandydaci: (Array.isArray(x.kandydaci) ? x.kandydaci : []).filter(k => typeof k === 'string') }));
+  const e = new Error(list.length ? `${message.replace(/\.$/, '')}: ${list.map(x => x.nazwa).join(', ')}.` : message);
+  if (list.length) e.popraw = list;
+  return e;
+}
 export function refusal(text) {
   if (!text) return '';
-  const m = text.match(/\{[\s\S]*\}/);
-  if (m) { try { const d = JSON.parse(m[0]); if (typeof d.problem === 'string') return d.problem.charAt(0).toUpperCase() + d.problem.slice(1) + '.'; } catch { /* zostaje tekst */ } }
+  const d = embedded(text);
+  if (typeof d?.problem === 'string') return d.problem.charAt(0).toUpperCase() + d.problem.slice(1) + '.';
   return text.length > 300 ? text.slice(0, 300) + '…' : text;
 }
 
@@ -227,6 +247,65 @@ export function diffLabel(n) {
   if (n.ocena === 'w normie') return { text: 'w normie', kind: 'ok' };
   const d = Math.round((Number(n.procent_normy) || 0) - 100);
   return { text: `${d > 0 ? '+' : '−'}${Math.abs(d)}%`, kind: d > 0 ? 'hi' : 'lo' };
+}
+
+/* ---------- mieszanka z linku #praca=KOD ---------- */
+// Format v1 wspólny z łącznikiem Mojej Paszy: base64url z JSON-a UTF-8, wszystkie wartości to teksty.
+// Link jest niezaufany: jedno błędne pole odrzuca całość. Nieznanych pól nie czytamy.
+const KOD_MAKS = 6000, SKLADNIKOW_MAKS = 20;
+const WYBOR = { system_chowu: ['system', ['sciolka', 'klatki']], plec: ['sex', ['indory', 'indyczki']], kierunek: ['direction', ['mieso', 'rozrod']] };
+const zly = () => new Error('Ten link z mieszanką jest uszkodzony albo niepełny. Skopiuj go jeszcze raz w całości.');
+function tekst(v, max) {
+  if (v === undefined) return '';
+  if (typeof v !== 'string' || v.length > max) throw zly();
+  return v.trim();
+}
+function liczba(v, min, max) {
+  const t = tekst(v, 24); if (!t) return null;
+  const n = /^\d+([.,]\d+)?$/.test(t) ? Number(t.replace(',', '.')) : NaN;
+  if (!(n >= min && n <= max)) throw zly();
+  return n;
+}
+// Zwraca pola stada gotowe dla newFlock(); udziały dokładnie takie, jak w linku.
+export function readPraca(kod) {
+  if (kod.length > KOD_MAKS) throw new Error('Ten link z mieszanką jest za długi, więc go nie otwieramy.');
+  let d;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(kod)) throw zly();
+    const bin = atob(kod.replace(/-/g, '+').replace(/_/g, '/'));
+    d = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+  } catch { throw zly(); }
+  const c = d?.c;
+  if (d?.v !== 1 || !c || typeof c !== 'object' || !Array.isArray(d.r) || !d.r.length || d.r.length > SKLADNIKOW_MAKS) throw zly();
+  const bird = tekst(c.drob, 60), period = tekst(c.okres, 80), count = liczba(c.sztuk, 1, 100000), doseG = liczba(c.dawka_g, 5, 1000), batch = liczba(c.partiaKg, 1, 100000);
+  if (!bird || !period) throw zly();
+  const out = { name: tekst(d.n, 120), bird, period, woj: tekst(c.wojewodztwo, 40), mix: [], picked: [], extra: [], limits: {} };
+  if (count) out.count = Math.round(count);
+  if (doseG) out.doseG = doseG;
+  if (batch) out.batch = batch;
+  if (tekst(c.rodzajPaszy, 20) === 'bez_gmo') out.exclude = ['gmo'];
+  // Bez tego wyboru mieszanka byłaby oceniona według innej normy. Wybór dla innego gatunku albo wieku nas nie dotyczy.
+  const w = c.wyborNormy;
+  if (w !== undefined) {
+    if (!w || typeof w !== 'object' || !Array.isArray(w.okresy)) throw zly();
+    if (w.drob === bird && w.okresy.includes(period)) {
+      const [pole, wartosci] = Object.hasOwn(WYBOR, w.parametr) ? WYBOR[w.parametr] : [];
+      if (!pole || !wartosci.includes(w.wartosc)) throw zly();
+      out[pole] = w.wartosc;
+    }
+  }
+  for (const r of d.r) {
+    const nazwa = tekst(r?.n, 200), procent = liczba(r?.p, 0, 100) ?? 0, min = liczba(r?.mi, 0, 100), max = liczba(r?.ma, 0, 100), cena = liczba(r?.c, 0, 1000);
+    if (!nazwa || nazwa in {}) throw zly();
+    const juz = out.mix.find(x => x.nazwa === nazwa);
+    if (juz) juz.procent = Math.round((juz.procent + procent) * 1e6) / 1e6;
+    else { out.mix.push({ nazwa, procent }); out.picked.push(nazwa); out.extra.push({ nazwa }); }
+    // Cena z oferty sklepu (pole t) wygasa po dobie i nie wolno jej zapisać: aktualną weźmiemy z bazy.
+    const lim = { ...(min > 0 ? { min } : {}), ...(max > 0 ? { max } : {}), ...(cena > 0 && !tekst(r.t, 40) ? { cena } : {}) };
+    if (Object.keys(lim).length) out.limits[nazwa] = lim;
+  }
+  if (!out.mix.some(x => x.procent > 0)) out.mix = []; // sama lista surowców bez udziałów
+  return out;
 }
 
 /* ---------- lokalne liczenie bilansu ---------- */

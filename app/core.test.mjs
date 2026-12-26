@@ -133,3 +133,56 @@ console.log('core: lokalny bilans zgodny z API');
 const tiny = C.buildCandidates({ ...f, limits: {} }, { premiks: { do_wyboru: [{ nazwa: 'P', dawka_proc: 2, sol_kuchenna_z_tym_premiksem_proc: 0.05 }] } }, norm);
 assert.deepEqual(tiny.find(x => x.nazwa === 'Sól kuchenna'), { nazwa: 'Sól kuchenna', min_procent: 0.05, max_procent: 0.1 });
 console.log('core: mała dawka soli przeszła');
+
+// mieszanka z linku #praca=KOD
+const kod = o => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o), 'utf8').toString('base64url');
+const praca = (c = {}, r = [{ n: 'Śruta sojowa', p: '100' }], d = {}) => ({ v: 1, k: 'moja', c: { drob: 'kury-nioski-lekkie', okres: 'Niesienie (powyżej 45%)', ...c }, r, ...d });
+const czyta = (...a) => C.readPraca(kod(praca(...a)));
+const odrzuca = (x, wzor = /uszkodzony/) => assert.throws(() => C.readPraca(typeof x === 'string' ? x : kod(x)), wzor);
+
+// polskie znaki, przecinek i kropka, udziały bez zaokrągleń i bez wyrównywania
+const zLinku = czyta({ sztuk: '30', dawka_g: '112,5' }, [{ n: 'Śruta sojowa', p: '22,3', c: '2,55' }, { n: 'Żyto', p: '0.58' }, { n: 'Pszenżyto', p: '77' }], { n: 'Kury zażółć' });
+assert.deepEqual(zLinku.mix, [{ nazwa: 'Śruta sojowa', procent: 22.3 }, { nazwa: 'Żyto', procent: 0.58 }, { nazwa: 'Pszenżyto', procent: 77 }]);
+assert.deepEqual([zLinku.name, zLinku.count, zLinku.doseG, zLinku.period], ['Kury zażółć', 30, 112.5, 'Niesienie (powyżej 45%)']);
+assert.deepEqual(zLinku.limits, { 'Śruta sojowa': { cena: 2.55 } });
+assert.deepEqual(zLinku.picked, ['Śruta sojowa', 'Żyto', 'Pszenżyto']);
+
+// 20 składników przechodzi, 21 nie; powtórzony surowiec się sumuje; cena z oferty sklepu nie zostaje
+const wiele = n => Array.from({ length: n }, (_, i) => ({ n: 'Surowiec ' + i, p: '5' }));
+assert.equal(czyta({}, wiele(20)).mix.length, 20);
+odrzuca(praca({}, wiele(21)));
+assert.deepEqual(czyta({}, [{ n: 'Owies', p: '0,1' }, { n: 'Owies', p: '0,2' }]).mix, [{ nazwa: 'Owies', procent: 0.3 }]);
+assert.deepEqual(czyta({}, [{ n: 'Owies', p: '100', c: '1', s: 'Sklep', t: '2026-12-01T10:00:00Z' }]).limits, {});
+assert.deepEqual(czyta({}, [{ n: 'Owies' }]).mix, []); // same nazwy: idziemy do wyboru składników
+
+// wybór normy trafia do zapytania; dla innego gatunku albo wieku nie obowiązuje
+const nor = (drob, okres, parametr, wartosc, okresy = [okres]) => C.baseArgs(czyta({ drob, okres, wyborNormy: { drob, parametr, wartosc, okresy } }));
+assert.equal(nor('kury-nioski-lekkie', 'Niesienie (do 45%)', 'system_chowu', 'klatki').system_chowu, 'klatki');
+assert.equal(nor('indyki', '1-4 tygodnie', 'plec', 'indyczki').plec, 'indyczki');
+assert.equal(nor('gesi', '5-8 tygodni', 'kierunek', 'rozrod').kierunek, 'rozrod');
+assert.equal(nor('indyki', '1-4 tygodnie', 'plec', 'indyczki', ['5-8 tygodni']).plec, 'indory');
+odrzuca(praca({ wyborNormy: { drob: 'kury-nioski-lekkie', parametr: 'system_chowu', wartosc: 'kosmos', okresy: ['Niesienie (powyżej 45%)'] } }));
+odrzuca(praca({ wyborNormy: { drob: 'kury-nioski-lekkie', parametr: 'constructor', wartosc: 'x', okresy: ['Niesienie (powyżej 45%)'] } }));
+
+// błędne i za długie kody, złe typy i zakresy
+odrzuca(''); odrzuca('%%%'); odrzuca('abc'); odrzuca(kod('nie json')); odrzuca(kod('null')); odrzuca(Buffer.from([0xff, 0xfe, 0x41]).toString('base64url'));
+odrzuca('A'.repeat(6001), /za długi/);
+odrzuca({ ...praca(), v: 2 }); odrzuca({ v: 1, r: [] }); odrzuca(praca({}, [])); odrzuca(praca({ drob: undefined })); odrzuca(praca({ okres: 5 }));
+for (const p of [50, '101', '-1', '1e3', 'NaN', '5%', ' , ', {}]) odrzuca(praca({}, [{ n: 'Owies', p }]));
+for (const n of [undefined, '', 7, 'x'.repeat(201), 'constructor', '__proto__']) odrzuca(praca({}, [{ n, p: '10' }]));
+odrzuca(praca({ sztuk: '0' })); odrzuca(praca({ sztuk: '100001' })); odrzuca(praca({ dawka_g: '1' })); odrzuca(praca({}, [null]));
+// znaczniki HTML zostają zwykłym tekstem (ekran przepuszcza je przez esc)
+assert.equal(czyta({}, [{ n: '<script>alert(1)</script>', p: '10' }]).mix[0].nazwa, '<script>alert(1)</script>');
+
+// nieznany surowiec: błąd niesie nazwę i kandydatów
+const odmowa = { blad: true, problem: 'nie rozpoznałem części składników', skladniki_do_poprawy: [{ podano: 'Pszenicaa', problem: 'brak takiego surowca', kandydaci: ['Pszenica'] }] };
+const wynikOdmowy = r => JSON.stringify({ id: 7, result: r });
+for (const r of [{ isError: true, content: [{ type: 'text', text: `Moduł odmówił: ${JSON.stringify(odmowa)} Następny krok` }] }, { structuredContent: odmowa }]) {
+  assert.throws(() => C.parseRpc(wynikOdmowy(r), 7), e => /składników: Pszenicaa\./.test(e.message) && e.popraw[0].nazwa === 'Pszenicaa' && e.popraw[0].kandydaci[0] === 'Pszenica');
+}
+
+// własne próby nie liczą się jako użycie aplikacji
+assert.equal(C.znacznik({ hostname: 'obrok.mojapasza.com', search: '' }), '/aplikacja/obrok');
+assert.equal(C.znacznik({ hostname: 'localhost', search: '' }), '/aplikacja/test-marek-obrok');
+assert.equal(C.znacznik({ hostname: 'obrok.mojapasza.com', search: '?test-marek' }), '/aplikacja/test-marek-obrok');
+console.log('core: mieszanka z linku przeszła');
