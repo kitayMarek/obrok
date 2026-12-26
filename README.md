@@ -4,7 +4,20 @@ Aplikacja webowa na telefon i komputer: układa i bilansuje paszę dla kur niose
 
 ## Adres
 
-Na żywo: https://obrok.mojapasza.com (od 17.12.2026, część Mojej Paszy). Worker `mojapasza-obrok` z samymi plikami z `app/` (konfiguracja w `wrangler.jsonc`, pliki testów pominięte w `app/.assetsignore`). Wdrożenie z tego katalogu: `npx wrangler deploy` z tokenem Cloudflare konta mojapasza.com. Kopia na GitHub Pages (https://kitaymarek.github.io/obrok/) zostaje jako zapas.
+Na żywo: https://obrok.mojapasza.com (od 17.12.2026, część Mojej Paszy). Worker `mojapasza-obrok`: pliki z `app/` i mały skrypt licznika wejść (konfiguracja w `wrangler.jsonc`, pliki testów pominięte w `app/.assetsignore`). Wdrożenie z tego katalogu: `npx wrangler deploy` z tokenem Cloudflare konta mojapasza.com. Kopia na GitHub Pages (https://kitaymarek.github.io/obrok/) zostaje jako zapas.
+
+### Licznik wejść
+
+`worker/index.js` działa tylko dla adresu `/` (`run_worker_first`), pozostałe pliki idą bez niego. Zapisuje sumy dnia pod nazwą `obrok.mojapasza.com`: bez adresu IP, podpisu przeglądarki i ciasteczek. Awaria licznika nie zatrzymuje strony.
+
+- **Zależność wdrożenia:** licznik jest importowany z repo Serowarni (`C:/Moje/Serowarnia/mojaserowarnia-21198/worker/wejscia-ludzi.js`, alias w `wrangler.jsonc`). Bez tego katalogu `npx wrangler deploy` się nie uda. Zmiana w tamtym pliku trafia tu dopiero przy następnym wdrożeniu.
+- **Sekret:** `SUPABASE_SERVICE_KEY`, wpisywany raz, po pierwszym wdrożeniu: `npx wrangler secret put SUPABASE_SERVICE_KEY`. Bez niego strona działa, tylko nic się nie liczy.
+- **Service worker:** `app/sw.js` pobiera stronę przez navigation preload. Zwykłe `fetch` z service workera nie ma nagłówka `Sec-Fetch-Dest: document` i licznik pomijałby osoby, które wracają.
+- **Kopia na GitHub Pages** nie jest liczona.
+
+## Mieszanka z linku
+
+`https://obrok.mojapasza.com/#praca=KOD` otwiera na Bilansie mieszankę z czatu, z dokładnie tymi udziałami i tą samą normą. Format v1 jak w łączniku Mojej Paszy (`docs/osa/FORMAT-przejscie-do-planera.md` i `polePoliczIKup` w repo Mojej Paszy): do 20 surowców i 6000 znaków kodu, odczyt w `readPraca` (`core.mjs`). Kod znika z paska adresu. Mieszanka żyje tylko w otwartej karcie, dopóki hodowca nie kliknie „Zapisz”; zapisanych stad nie rusza. Surowiec, którego baza nie zna, jest oznaczony na liście razem z propozycjami zamiany.
 
 ## Uruchomienie
 
@@ -16,7 +29,9 @@ python serve.py
 
 Potem otwórz http://127.0.0.1:8765. `serve.py` wyłącza pamięć podręczną przeglądarki, więc po zmianie plików wystarczy odświeżyć stronę. Wymaga internetu. Nie otwieraj `index.html` przez `file://`, bo aplikacja używa modułów JavaScript. Bez instalacji bibliotek, kont i kluczy API.
 
-Testy rdzenia: `node app/core.test.mjs`.
+Testy: `node app/core.test.mjs` (rdzeń i link) oraz `node worker/index.test.mjs` (licznik, wymaga repo Serowarni).
+
+Własne próby nie liczą się jako użycie: z `localhost` zapytania idą ze znacznikiem `test-marek-obrok`, a na żywej stronie to samo daje adres z `?test-marek`. Samo otwarcie żywej strony licznik wejść pomija tylko przy `test-marek` w podpisie przeglądarki.
 
 ## Ekrany
 
@@ -43,5 +58,6 @@ Ceny i oferty są trzymane tylko w pamięci otwartej karty, najwyżej godzinę, 
 
 - `app/core.mjs` — transport API i arytmetyka (testowane w `core.test.mjs`)
 - `app/app.mjs` — ekrany i obsługa zdarzeń
+- `worker/index.js` — licznik wejść przed plikami aplikacji
 - `app/art.mjs` — ilustracje ptaków z aplikacji Policz i Kup
 - `app/style.css`, `app/index.html`, `app/manifest.webmanifest`, `app/sw.js`, `app/icon.svg`

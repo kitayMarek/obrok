@@ -4,8 +4,9 @@
   //  17.12.2026: „niech działa po obrok.mojapasza.com, bo jest trochę inna niż
   //  Policz i Kup”).
   //
-  //  Same pliki z app/, bez skryptu Workera: aplikacja nie ma zaplecza, dane
-  //  bierze z przeglądarki z https://danerolne.com/mcp?z=/aplikacja/obrok.
+  //  Pliki z app/ i mały skrypt worker/index.js, który tylko liczy otwarcia strony
+  //  (od 26.12.2026). Aplikacja nie ma zaplecza, dane bierze z przeglądarki
+  //  z https://danerolne.com/mcp?z=/aplikacja/obrok.
   //  Osobny Worker, więc wdrożenie nie rusza mojapasza.com ani łączników MCP.
   //  Pliki testów nie idą na serwer: app/.assetsignore.
   //
@@ -15,10 +16,20 @@
   //  Kopia na GitHub Pages (kitaymarek.github.io/obrok) zostaje jako zapas.
   // ===========================================================================
   "name": "mojapasza-obrok",
+  "main": "worker/index.js",
   "compatibility_date": "2025-09-01",
+
+  // Licznik wejść z repo Serowarni, wspólny dla serwisów (importowany, nie kopiowany).
+  "alias": { "wejscia-ludzi": "C:/Moje/Serowarnia/mojaserowarnia-21198/worker/wejscia-ludzi.js" },
+
+  // Klucz do bazy to sekret, wpisuje go Marek: npx wrangler secret put SUPABASE_SERVICE_KEY
+  "vars": { "SUPABASE_URL": "https://hsgxmbhunclhgzumafrk.supabase.co" },
 
   "assets": {
     "directory": "./app",
+    "binding": "ASSETS",
+    // Skrypt dostaje tylko otwarcie strony; pliki idą bez niego.
+    "run_worker_first": ["/"],
     "not_found_handling": "single-page-application"
   },
 
