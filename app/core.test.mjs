@@ -164,6 +164,15 @@ assert.equal(nor('indyki', '1-4 tygodnie', 'plec', 'indyczki', ['5-8 tygodni']).
 odrzuca(praca({ wyborNormy: { drob: 'kury-nioski-lekkie', parametr: 'system_chowu', wartosc: 'kosmos', okresy: ['Niesienie (powyżej 45%)'] } }));
 odrzuca(praca({ wyborNormy: { drob: 'kury-nioski-lekkie', parametr: 'constructor', wartosc: 'x', okresy: ['Niesienie (powyżej 45%)'] } }));
 
+// link prosto do listy zakupów: zapas na 30 dni tylko przy znanej liczbie ptaków
+const doZakupow = (c, r) => { const { ekran, horizon } = czyta(c, r); return [ekran, horizon]; };
+assert.deepEqual(doZakupow({ ekran: 'zakupy', sztuk: '30' }), ['zakupy', '30dni']);
+assert.deepEqual(doZakupow({ ekran: 'zakupy' }), ['zakupy', undefined]);
+assert.deepEqual(doZakupow({ sztuk: '30' }), [undefined, undefined]);
+assert.deepEqual(doZakupow({ ekran: 'nieznany', sztuk: '30' }), [undefined, undefined]);
+assert.deepEqual(doZakupow({ ekran: 'zakupy', sztuk: '30' }, [{ n: 'Owies' }]), [undefined, undefined]);
+odrzuca(praca({ ekran: 7 }));
+
 // błędne i za długie kody, złe typy i zakresy
 odrzuca(''); odrzuca('%%%'); odrzuca('abc'); odrzuca(kod('nie json')); odrzuca(kod('null')); odrzuca(Buffer.from([0xff, 0xfe, 0x41]).toString('base64url'));
 odrzuca('A'.repeat(6001), /za długi/);

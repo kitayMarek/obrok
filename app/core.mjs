@@ -284,6 +284,7 @@ export function readPraca(kod) {
   if (doseG) out.doseG = doseG;
   if (batch) out.batch = batch;
   if (tekst(c.rodzajPaszy, 20) === 'bez_gmo') out.exclude = ['gmo'];
+  const ekran = tekst(c.ekran, 20);
   // Bez tego wyboru mieszanka byłaby oceniona według innej normy. Wybór dla innego gatunku albo wieku nas nie dotyczy.
   const w = c.wyborNormy;
   if (w !== undefined) {
@@ -305,6 +306,8 @@ export function readPraca(kod) {
     if (Object.keys(lim).length) out.limits[nazwa] = lim;
   }
   if (!out.mix.some(x => x.procent > 0)) out.mix = []; // sama lista surowców bez udziałów
+  // Link prosto do listy zakupów: przy znanej liczbie ptaków od razu na 30 dni. Nieznany ekran pomijamy (otworzy się Bilans).
+  if (ekran === 'zakupy' && out.mix.length) { out.ekran = 'zakupy'; if (out.count) out.horizon = '30dni'; }
   return out;
 }
 

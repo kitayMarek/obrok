@@ -554,8 +554,9 @@ function openLink() {
   const b = BIRDS.find(x => x.id === p.bird);
   if (!b) { fail('Mieszanka z linku jest dla ptaków, których Obrok nie obsługuje.'); return true; }
   if (!WOJ.some(([k]) => k === p.woj)) p.woj = '';
-  const f = guest = newFlock({ ...p, name: p.name || `${b.name} ${b.sub}${p.count ? `, ${p.count} szt.` : ''}` });
-  go(f.mix.length ? '#bilans' : '#skladniki');
+  const { ekran, ...pola } = p;
+  const f = guest = newFlock({ ...pola, name: p.name || `${b.name} ${b.sub}${p.count ? `, ${p.count} szt.` : ''}` });
+  go(!f.mix.length ? '#skladniki' : ekran === 'zakupy' ? '#zakupy' : '#bilans');
   run('Otwieram mieszankę z linku…', async () => {
     if (!mem.species) await loadSpecies();
     if (guest !== f) return; // w międzyczasie otwarto inny link albo stado

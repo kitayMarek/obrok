@@ -17,7 +17,7 @@ Na żywo: https://obrok.mojapasza.com (od 17.12.2026, część Mojej Paszy). Wor
 
 ## Mieszanka z linku
 
-`https://obrok.mojapasza.com/#praca=KOD` otwiera na Bilansie mieszankę z czatu, z dokładnie tymi udziałami i tą samą normą. Format v1 jak w łączniku Mojej Paszy (`docs/osa/FORMAT-przejscie-do-planera.md` i `polePoliczIKup` w repo Mojej Paszy): do 20 surowców i 6000 znaków kodu, odczyt w `readPraca` (`core.mjs`). Kod znika z paska adresu. Mieszanka żyje tylko w otwartej karcie, dopóki hodowca nie kliknie „Zapisz”; zapisanych stad nie rusza. Surowiec, którego baza nie zna, jest oznaczony na liście razem z propozycjami zamiany.
+`https://obrok.mojapasza.com/#praca=KOD` otwiera na Bilansie mieszankę z czatu, z dokładnie tymi udziałami i tą samą normą. Kod z polem `c.ekran: "zakupy"` otwiera od razu listę zakupów, przy podanej liczbie ptaków na 30 dni. Format v1 jak w łączniku Mojej Paszy (`docs/osa/FORMAT-przejscie-do-planera.md` i `polePoliczIKup` w repo Mojej Paszy): do 20 surowców i 6000 znaków kodu, odczyt w `readPraca` (`core.mjs`). Kod znika z paska adresu. Mieszanka żyje tylko w otwartej karcie, dopóki hodowca nie kliknie „Zapisz”; zapisanych stad nie rusza. Surowiec, którego baza nie zna, jest oznaczony na liście razem z propozycjami zamiany.
 
 ## Uruchomienie
 
